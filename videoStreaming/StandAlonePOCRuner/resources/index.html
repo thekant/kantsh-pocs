@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>HLS Video Player</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<style>
+body {
+	font-family: sans-serif;
+	padding: 20px;
+}
+
+#controls {
+	margin-bottom: 20px;
+}
+</style>
+</head>
+<body>
+	<h1>HLS Video Player</h1>
+
+	<div id="controls">
+		<input type="text" id="path"
+			placeholder="e.g. bakulis/outputlist.m3u8" style="width: 300px;">
+		<button onclick="loadStream()">Play</button>
+	</div>
+
+	<video id="video" width="640" controls></video>
+
+	<script>
+		var video = document.getElementById('video');
+		var hls;
+
+		function loadStream() {
+			var path = document.getElementById('path').value;
+			var src = 'http://localhost:8080/' + path + '/outputlist.m3u8';
+
+			// Destroy previous instance if it exists
+			if (hls) {
+				hls.destroy();
+			}
+
+			// Initialize HLS with custom header support
+			hls = new Hls({
+				xhrSetup : function(xhr, url) {
+					// This attaches your custom header to every segment request
+					xhr.setRequestHeader('video-stream-type', 'm3u8');
+				}
+			});
+
+			hls.loadSource(src);
+			hls.attachMedia(video);
+
+			hls.on(Hls.Events.MANIFEST_PARSED, function() {
+				video.play();
+			});
+
+			hls.on(Hls.Events.ERROR, function(event, data) {
+				console.error("HLS Error:", data);
+			});
+		}
+	</script>
+</body>
+</html>
