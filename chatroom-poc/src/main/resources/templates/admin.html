@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+<meta charset="UTF-8"/>
+<title>Admin Dashboard</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600&family=Syne:wght@400;600;800&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:      #09090f;
+    --panel:   #111118;
+    --panel2:  #16161f;
+    --border:  #22223a;
+    --accent:  #00e5ff;
+    --admin:   #f59e0b;
+    --user:    #34d399;
+    --danger:  #ff4d6d;
+    --text:    #dde3ef;
+    --muted:   #50536a;
+    --online:  #22c55e;
+  }
+
+  body {
+    font-family: 'JetBrains Mono', monospace;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: grid;
+    grid-template-rows: 48px 1fr;
+    overflow: hidden;
+  }
+
+  /* ── TOP BAR ── */
+  nav {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 1.25rem;
+    gap: 1rem;
+  }
+
+  .nav-brand { font-family: 'Syne', sans-serif; font-weight: 800; font-size: 1rem; color: #fff; }
+  .nav-role  { font-size: 0.6rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--admin); padding: 2px 8px; border: 1px solid var(--admin); }
+  .nav-user  { font-size: 0.72rem; color: var(--muted); margin-left: auto; }
+  .nav-user span { color: var(--text); }
+
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--online); display: inline-block; margin-right: 6px;
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0.4); }
+    50%       { box-shadow: 0 0 0 5px rgba(34,197,94,0); }
+  }
+
+  a.logout { font-size: 0.65rem; color: var(--muted); text-decoration: none; margin-left: 1rem; }
+  a.logout:hover { color: var(--danger); }
+
+  /* ── MAIN LAYOUT ── */
+  .main {
+    display: grid;
+    grid-template-columns: 200px 1fr 300px;
+    overflow: hidden;
+  }
+
+  /* ── ROOM LIST ── */
+  .rooms {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .rooms-header {
+    padding: 0.75rem 1rem;
+    font-size: 0.6rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .room-btn {
+    width: 100%;
+    background: none;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem;
+    padding: 0.75rem 1rem;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: background 0.15s;
+  }
+
+  .room-btn:hover  { background: rgba(255,255,255,0.03); }
+  .room-btn.active { background: rgba(0,229,255,0.06); color: var(--accent); }
+
+  .room-btn .dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex-shrink: 0;
+  }
+
+  .room-btn.active .dot { background: var(--accent); }
+
+  .unread {
+    margin-left: auto;
+    background: var(--danger);
+    color: #fff;
+    font-size: 0.55rem;
+    padding: 1px 5px;
+    border-radius: 10px;
+    display: none;
+  }
+
+  /* ── CHAT FEED (all rooms, read-only stream) ── */
+  .feed-area {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  .feed-header {
+    padding: 0.6rem 1rem;
+    font-size: 0.6rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .feed-header span { color: var(--accent); }
+
+  #feed {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0.75rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .msg {
+    display: flex;
+    gap: 0.6rem;
+    padding: 0.4rem 0.6rem;
+    border-left: 2px solid transparent;
+    transition: background 0.1s;
+  }
+
+  .msg:hover { background: rgba(255,255,255,0.02); }
+
+  .msg.ADMIN { border-left-color: var(--admin); }
+  .msg.USER  { border-left-color: var(--user); }
+
+  .msg-meta {
+    white-space: nowrap;
+    font-size: 0.65rem;
+  }
+
+  .msg-room  { color: var(--accent); }
+  .msg-sender.ADMIN { color: var(--admin); }
+  .msg-sender.USER  { color: var(--user); }
+  .msg-time  { color: var(--muted); margin-left: 4px; }
+
+  .msg-content { font-size: 0.8rem; color: var(--text); flex: 1; word-break: break-word; }
+
+  /* ── REPLY PANEL ── */
+  .reply-panel {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .reply-header {
+    padding: 0.75rem 1rem;
+    font-size: 0.6rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .reply-header span { color: var(--accent); }
+
+  #room-history {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0.75rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .h-msg { font-size: 0.72rem; padding: 0.3rem 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+  .h-msg .h-meta { font-size: 0.6rem; margin-bottom: 2px; }
+  .h-msg .h-sender.ADMIN { color: var(--admin); }
+  .h-msg .h-sender.USER  { color: var(--user); }
+  .h-msg .h-time { color: var(--muted); }
+  .h-msg .h-content { color: var(--text); }
+
+  .compose {
+    padding: 1rem;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .compose label {
+    font-size: 0.6rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .compose label span { color: var(--accent); }
+
+  textarea {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem;
+    padding: 0.5rem 0.75rem;
+    resize: none;
+    height: 70px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  textarea:focus { border-color: var(--accent); }
+
+  .send-btn {
+    background: var(--accent);
+    border: none;
+    color: var(--bg);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 0.55rem;
+    cursor: pointer;
+    transition: opacity 0.2s;
+    align-self: flex-end;
+    width: 100%;
+  }
+
+  .send-btn:hover { opacity: 0.85; }
+  .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); }
+</style>
+</head>
+<body>
+
+<nav>
+  <span class="nav-brand">ChatRoom POC</span>
+  <span class="nav-role">Admin</span>
+  <span class="nav-user"><span class="status-dot"></span>Connected as <span sec:authentication="name">admin</span></span>
+  <a class="logout" th:href="@{/logout}">Sign out</a>
+</nav>
+
+<div class="main">
+
+  <!-- ROOM LIST -->
+  <aside class="rooms">
+    <div class="rooms-header">Chatrooms</div>
+    <button class="room-btn active" data-room="room-general" onclick="selectRoom('room-general', this)">
+      <span class="dot"></span># general <span class="unread" id="badge-room-general">0</span>
+    </button>
+    <button class="room-btn" data-room="room-support" onclick="selectRoom('room-support', this)">
+      <span class="dot"></span># support <span class="unread" id="badge-room-support">0</span>
+    </button>
+    <button class="room-btn" data-room="room-random" onclick="selectRoom('room-random', this)">
+      <span class="dot"></span># random <span class="unread" id="badge-room-random">0</span>
+    </button>
+  </aside>
+
+  <!-- GLOBAL FEED (all rooms) -->
+  <section class="feed-area">
+    <div class="feed-header">
+      <span class="status-dot"></span>
+      Live Feed — All Rooms &nbsp;<span id="ws-status">connecting…</span>
+    </div>
+    <div id="feed"></div>
+  </section>
+
+  <!-- REPLY PANEL for selected room -->
+  <aside class="reply-panel">
+    <div class="reply-header">Reply to: <span id="active-room-label">room-general</span></div>
+    <div id="room-history"></div>
+    <div class="compose">
+      <label>Message to <span id="compose-room-label">room-general</span></label>
+      <textarea id="msg-input" placeholder="Type your reply…"></textarea>
+      <button class="send-btn" id="send-btn" onclick="sendMessage()">Send via WebSocket →</button>
+    </div>
+  </aside>
+</div>
+
+<!-- SockJS + STOMP -->
+<script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+
+<script>
+  const ROOMS = ['room-general', 'room-support', 'room-random'];
+  let activeRoom = 'room-general';
+  let stompClient = null;
+
+  // ── WebSocket / STOMP setup ──────────────────────────────────────────────
+  function connectWs() {
+    const socket = new SockJS('/ws');
+    stompClient = Stomp.over(socket);
+    stompClient.debug = null; // silence console noise
+
+    stompClient.connect({}, function () {
+      document.getElementById('ws-status').textContent = 'live';
+      document.getElementById('ws-status').style.color = '#22c55e';
+
+      // Subscribe to ALL rooms so admin sees everything in the live feed
+      ROOMS.forEach(room => {
+        stompClient.subscribe('/topic/room/' + room, function (frame) {
+          const msg = JSON.parse(frame.body);
+          appendToFeed(msg);
+          if (msg.roomId === activeRoom) {
+            appendToHistory(msg);
+          } else {
+            showBadge(msg.roomId);
+          }
+        });
+      });
+
+      // Load initial history for default room
+      loadHistory(activeRoom);
+    }, function () {
+      document.getElementById('ws-status').textContent = 'disconnected';
+      document.getElementById('ws-status').style.color = '#ff4d6d';
+    });
+  }
+
+  // ── Room selection ───────────────────────────────────────────────────────
+  function selectRoom(roomId, btn) {
+    activeRoom = roomId;
+
+    document.querySelectorAll('.room-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+
+    document.getElementById('active-room-label').textContent = roomId;
+    document.getElementById('compose-room-label').textContent = roomId;
+
+    // Clear badge
+    const badge = document.getElementById('badge-' + roomId);
+    if (badge) { badge.textContent = '0'; badge.style.display = 'none'; }
+
+    loadHistory(roomId);
+  }
+
+  function showBadge(roomId) {
+    const badge = document.getElementById('badge-' + roomId);
+    if (!badge) return;
+    const count = parseInt(badge.textContent || '0') + 1;
+    badge.textContent = count;
+    badge.style.display = 'inline';
+  }
+
+  // ── History load ─────────────────────────────────────────────────────────
+  function loadHistory(roomId) {
+    const box = document.getElementById('room-history');
+    box.innerHTML = '<div style="font-size:0.65rem;color:#50536a;padding:4px 0">Loading…</div>';
+
+    fetch('/api/rooms/' + roomId + '/history')
+      .then(r => r.json())
+      .then(msgs => {
+        box.innerHTML = '';
+        if (!msgs.length) {
+          box.innerHTML = '<div style="font-size:0.65rem;color:#50536a;padding:4px 0">No messages yet.</div>';
+          return;
+        }
+        msgs.forEach(m => appendToHistory(m));
+        box.scrollTop = box.scrollHeight;
+      });
+  }
+
+  // ── Feed & History renderers ─────────────────────────────────────────────
+  function appendToFeed(msg) {
+    const feed = document.getElementById('feed');
+    const time = formatTime(msg.timestamp);
+    const div = document.createElement('div');
+    div.className = 'msg ' + msg.senderRole;
+    div.innerHTML =
+      '<div class="msg-meta">' +
+        '<span class="msg-room">#' + msg.roomId.replace('room-','') + '</span>' +
+        ' <span class="msg-sender ' + msg.senderRole + '">' + msg.sender + '</span>' +
+        '<span class="msg-time">' + time + '</span>' +
+      '</div>' +
+      '<div class="msg-content">' + escHtml(msg.content) + '</div>';
+    feed.appendChild(div);
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  function appendToHistory(msg) {
+    const box = document.getElementById('room-history');
+    const time = formatTime(msg.timestamp);
+    const div = document.createElement('div');
+    div.className = 'h-msg';
+    div.innerHTML =
+      '<div class="h-meta">' +
+        '<span class="h-sender ' + msg.senderRole + '">' + msg.sender + '</span>' +
+        '<span class="h-time"> ' + time + '</span>' +
+      '</div>' +
+      '<div class="h-content">' + escHtml(msg.content) + '</div>';
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  // ── Send via WebSocket STOMP ─────────────────────────────────────────────
+  function sendMessage() {
+    const input = document.getElementById('msg-input');
+    const content = input.value.trim();
+    if (!content || !stompClient) return;
+
+    stompClient.send('/app/chat/' + activeRoom, {}, JSON.stringify({ content }));
+    input.value = '';
+  }
+
+  document.getElementById('msg-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+
+  // ── Utils ────────────────────────────────────────────────────────────────
+  function formatTime(ts) {
+    try {
+      const d = new Date(ts);
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch { return ''; }
+  }
+
+  function escHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // ── Boot ─────────────────────────────────────────────────────────────────
+  connectWs();
+</script>
+</body>
+</html>

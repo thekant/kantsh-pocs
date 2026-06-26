@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>KV Store POC</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: monospace; background: #1e1e2e; color: #cdd6f4; min-height: 100vh; padding: 2rem; }
+    h1 { color: #89b4fa; margin-bottom: 1.5rem; font-size: 1.4rem; letter-spacing: 1px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.2rem; }
+    .card { background: #313244; border-radius: 8px; padding: 1.2rem; }
+    .card h2 { font-size: 0.85rem; color: #a6e3a1; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 1rem; }
+    label { display: block; font-size: 0.75rem; color: #a6adc8; margin-bottom: 3px; margin-top: 10px; }
+    input, textarea { width: 100%; padding: 7px 9px; background: #1e1e2e; border: 1px solid #45475a; border-radius: 5px;
+                      color: #cdd6f4; font-family: monospace; font-size: 0.82rem; }
+    textarea { resize: vertical; min-height: 80px; }
+    button { margin-top: 14px; width: 100%; padding: 9px; background: #89b4fa; color: #1e1e2e; border: none;
+             border-radius: 5px; font-family: monospace; font-weight: bold; font-size: 0.85rem; cursor: pointer; }
+    button:hover { background: #74c7ec; }
+    .result { margin-top: 10px; padding: 8px; background: #1e1e2e; border-radius: 5px; font-size: 0.78rem;
+              min-height: 40px; white-space: pre-wrap; word-break: break-all; color: #a6e3a1; border: 1px solid #45475a; }
+    .result.error { color: #f38ba8; }
+  </style>
+</head>
+<body>
+  <h1>⚡ KV Store POC — kv_poc_data_store_001</h1>
+  <div class="grid">
+
+    <!-- PUT -->
+    <div class="card">
+      <h2>PUT (upsert)</h2>
+      <label>Primary Key</label>
+      <input id="put-pk" placeholder="e.g. user#123" />
+      <label>Sort Key</label>
+      <input id="put-sk" placeholder="e.g. profile" />
+      <label>Value (JSON)</label>
+      <textarea id="put-value" placeholder='{"name":"Alice","age":30}'></textarea>
+      <label>TTL (seconds, optional)</label>
+      <input id="put-ttl" type="number" placeholder="e.g. 3600  — leave blank for no expiry" />
+      <label>Version (optional)</label>
+      <input id="put-version" type="number" placeholder="e.g. 1  — leave blank for default version picked as 0" />
+      <button onclick="doPut()">PUT</button>
+      <div class="result" id="put-result">—</div>
+    </div>
+
+    <!-- GET single -->
+    <div class="card">
+      <h2>GET (primaryKey + sortKey)</h2>
+      <label>Primary Key</label>
+      <input id="get-pk" placeholder="e.g. user#123" />
+      <label>Sort Key</label>
+      <input id="get-sk" placeholder="e.g. profile" />
+      <button onclick="doGet()">GET</button>
+      <div class="result" id="get-result">—</div>
+    </div>
+
+    <!-- GET all by PK -->
+    <div class="card">
+      <h2>GET all by Primary Key</h2>
+      <label>Primary Key</label>
+      <input id="getall-pk" placeholder="e.g. user#123" />
+      <button onclick="doGetAll()">GET ALL</button>
+      <div class="result" id="getall-result">—</div>
+    </div>
+
+    <!-- DELETE -->
+    <div class="card">
+      <h2>DELETE</h2>
+      <label>Primary Key</label>
+      <input id="del-pk" placeholder="e.g. user#123" />
+      <label>Sort Key</label>
+      <input id="del-sk" placeholder="e.g. profile" />
+      <label>Version</label>
+      <input id="del-version" type="number" placeholder="e.g. 1" />
+      <button onclick="doDelete()">DELETE</button>
+      <div class="result" id="del-result">—</div>
+    </div>
+    
+     <!-- DELETE ALL -->
+    <div class="card">
+      <h2>DELETE all by Primary Key (utility function for clean up, not for general purpose use)</h2>
+      <label>Primary Key</label>
+      <input id="delall-pk" placeholder="e.g. user#123" />
+      <button onclick="doDeleteAll()">DELETE</button>
+      <div class="result" id="delall-result">—</div>
+    </div>
+
+  </div>
+
+  <script>
+    const BASE = '/api/kv';
+
+    function show(id, data, isError) {
+      const el = document.getElementById(id);
+      el.textContent = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+      el.className = 'result' + (isError ? ' error' : '');
+    }
+
+    async function doPut() {
+        const pk      = document.getElementById('put-pk').value.trim();
+        const sk      = document.getElementById('put-sk').value.trim();
+        const val     = document.getElementById('put-value').value.trim();
+        const ttl     = document.getElementById('put-ttl').value.trim();
+        const version = document.getElementById('put-version').value.trim();
+
+        if (!pk || !val || !sk) { show('put-result', 'primaryKey, sk and value are required', true); return; }
+
+        let parsedValue;
+        try { parsedValue = JSON.parse(val); }
+        catch { show('put-result', 'Value must be valid JSON', true); return; }
+
+        const body = { primaryKey: pk, sortKey: sk, value: parsedValue };
+        if (ttl)     body.ttlSeconds = parseInt(ttl);
+        if (version) body.version    = parseInt(version);
+
+        try {
+            const res = await fetch(BASE, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+
+            if (res.status === 202)      show('put-result', '✓ Accepted', false);
+            else if (res.status === 409) show('put-result', '✗ Conflict — version stale, re-read and retry', true);
+            else if (res.status === 400) show('put-result', '✗ Bad request', true);
+            else                         show('put-result', `HTTP ${res.status}`, true);
+
+        } catch (e) { show('put-result', e.message, true); }
+    }
+
+    async function doGet() {
+      const pk = document.getElementById('get-pk').value.trim();
+      const sk = document.getElementById('get-sk').value.trim();
+      if (!pk || !sk) { show('get-result', 'Both keys required', true); return; }
+      try {
+        const res = await fetch(`${BASE}/${encodeURIComponent(pk)}/${encodeURIComponent(sk)}`);
+        show('get-result', res.ok ? await res.json() : `HTTP ${res.status} — not found or expired`, !res.ok);
+      } catch (e) { show('get-result', e.message, true); }
+    }
+
+    async function doGetAll() {
+      const pk = document.getElementById('getall-pk').value.trim();
+      if (!pk) { show('getall-result', 'Primary key required', true); return; }
+      try {
+        const res = await fetch(`${BASE}/${encodeURIComponent(pk)}`);
+        show('getall-result', res.ok ? await res.json() : `HTTP ${res.status} — not found`, !res.ok);
+      } catch (e) { show('getall-result', e.message, true); }
+    }
+
+    async function doDelete() {
+        const pk      = document.getElementById('del-pk').value.trim();
+        const sk      = document.getElementById('del-sk').value.trim();
+        const version = document.getElementById('del-version').value.trim();
+
+        if (!pk || !sk || !version) { show('del-result', 'pk, sk and version are required', true); return; }
+
+        try {
+            const res = await fetch(
+                `${BASE}/${encodeURIComponent(pk)}/${encodeURIComponent(sk)}?version=${encodeURIComponent(version)}`,
+                { method: 'DELETE' }
+            );
+
+            if (res.status === 204)      show('del-result', '✓ Deleted', false);
+            else if (res.status === 409) show('del-result', '✗ Conflict — version stale, re-read and retry', true);
+            else if (res.status === 404) show('del-result', '✗ Not found', true);
+            else                         show('del-result', `HTTP ${res.status}`, true);
+
+        } catch (e) { show('del-result', e.message, true); }
+    }
+    
+    async function doDeleteAll() {
+        const pk = document.getElementById('delall-pk').value.trim();
+        if (!pk ) { show('del-result', 'Primary Key is required', true); return; }
+        try {
+          const res = await fetch(`${BASE}/${encodeURIComponent(pk)}`, { method: 'DELETE' });
+          show('delall-result', res.status === 204 ? '✓ Deleted' : `HTTP ${res.status} — not found`, res.status !== 204);
+        } catch (e) { show('delall-result', e.message, true); }
+      }
+    
+  </script>
+</body>
+</html>
